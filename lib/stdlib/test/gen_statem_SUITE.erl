@@ -74,7 +74,7 @@ tcs(sys) ->
     [sys1, {group, format_status}, get_state, replace_state];
 tcs(format_status) ->
     [call_format_status, error_format_status, terminate_crash_format,
-     format_all_status];
+     crash_in_format_status, format_all_status];
 tcs(undef_callbacks) ->
     [undef_code_change, undef_terminate1, undef_terminate2,
      pop_too_many];
@@ -1453,6 +1453,50 @@ terminate_crash_format(Config, Module, State, CallbackMode) ->
 	    ok
     end,
     ok = verify_empty_msgq().
+
+%% Test that a crashing format_status/1 callback hides the data
+%% both in sys:get_status/1 and in the termination error report.
+crash_in_format_status(Config) ->
+    error_logger_forwarder:register(),
+    OldFl = process_flag(trap_exit, true),
+    try
+        Data = fun(_) -> exit({crash,format_status}) end,
+        Match = {idle,"format_status_statem:format_status/1 crashed"},
+        {ok,Pid} =
+            gen_statem:start(
+              format_status_statem, start_arg(Config, {data,Data}), []),
+
+        {status,Pid, _, [_,_,_,_,Info]} = sys:get_status(Pid),
+        {data,[{"State",Match}]} = lists:last(Info),
+
+        {{{bad_return_from_state_function,badreturn},_},_} =
+            ?EXPECT_FAILURE(gen_statem:call(Pid, badreturn), Reason),
+        receive
+            {error,_,
+             {Pid,
+              "** State machine"++_,
+              [Pid,{{call,_},badreturn},
+               Match,
+               error,{bad_return_from_state_function,badreturn}|_]}} ->
+                ok;
+            Other when is_tuple(Other), element(1, Other) =:= error ->
+                ct:fail({unexpected,Other})
+        after 1000 ->
+                ct:fail({timeout,flush()})
+        end,
+
+        receive
+            %% Comes with SASL
+            {error_report,_,{Pid,crash_report,_}} ->
+                ok
+        after 500 ->
+                ok
+        end,
+        ok = verify_empty_msgq()
+    after
+        process_flag(trap_exit, OldFl),
+        error_logger_forwarder:unregister()
+    end.
 
 %% We test that all of the different status items can be
 %% formatted by the format_status/1 callback.

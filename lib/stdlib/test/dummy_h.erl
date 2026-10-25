@@ -102,5 +102,7 @@ terminate(_Reason, {undef_in_terminate, {Mod, Fun}}) ->
 terminate(_Reason, _State) ->
     ok.
 
+format_status(#{ state := {crash_format_status, _} }) ->
+    erlang:error(crash_format_status);
 format_status(#{ state := _State } = S) ->
     S#{ state := "dummy1_h handler state" }.

@@ -31,7 +31,8 @@
 	 delete_handler/1, swap_handler/1, swap_sup_handler/1,
 	 notify/1, sync_notify/1, call/1, info/1, hibernate/1, auto_hibernate/1,
 	 call_format_status/1, call_format_status_anon/1,
-         error_format_status/1, get_state/1, replace_state/1,
+         error_format_status/1, crash_in_format_status/1,
+         get_state/1, replace_state/1,
          start_opt/1,
          undef_init/1, undef_handle_call/1, undef_handle_event/1,
          undef_handle_info/1, undef_code_change/1, undef_terminate/1,
@@ -45,7 +46,7 @@ suite() -> [{ct_hooks,[ts_install_cth]}].
 all() ->
     [start, {group, test_all}, hibernate, auto_hibernate,
      call_format_status, call_format_status_anon, error_format_status,
-     get_state, replace_state,
+     crash_in_format_status, get_state, replace_state,
      start_opt, {group, undef_callbacks}, undef_in_terminate,
      format_log_1, format_log_2, format_log_with_process_label,
      send_request_receive_reqid_collection, send_request_wait_reqid_collection,
@@ -1179,6 +1180,45 @@ error_format_status(Module) when is_atom(Module) ->
     unlink(Pid),
     ok = gen_event:stop(Pid),
     ok.
+
+%% Test that a crashing format_status/1 callback hides the handler
+%% state both in sys:get_status/1 and in the handler error report.
+crash_in_format_status(Config) when is_list(Config) ->
+    error_logger_forwarder:register(),
+    OldFl = process_flag(trap_exit, true),
+    try
+        State = {crash_format_status, self()},
+        Match = "dummy_h:format_status/1 crashed",
+        {ok, Pid} = gen_event:start({local, my_dummy_handler}),
+        ok = gen_event:add_sup_handler(my_dummy_handler, dummy_h,
+                                       {state, State}),
+        {status, Pid, _, [_, _, Pid, [], Data]} = sys:get_status(Pid),
+        {"Installed handlers", [{_,dummy_h,_,Match,_}]} =
+            proplists:get_value(items, Data),
+        ok = gen_event:notify(my_dummy_handler, do_crash),
+        receive
+            {gen_event_EXIT,dummy_h,{'EXIT',_}} -> ok
+        after 5000 ->
+                ct:fail({exit_gen_event,flush()})
+        end,
+        receive
+            {error,_GroupLeader, {Pid,
+                                  "** gen_event handler"++_,
+                                  [dummy_h,my_dummy_handler,do_crash,
+                                   Match, _]}} ->
+                ok;
+            Other ->
+                ct:log("Unexpected: ~p", [Other]),
+                ct:fail(failed)
+        after 5000 ->
+                ct:fail({exit_gen_event,flush()})
+        end,
+        unlink(Pid),
+        ok = gen_event:stop(Pid)
+    after
+        process_flag(trap_exit, OldFl),
+        error_logger_forwarder:unregister()
+    end.
 
 %% Test that sys:get_state/1,2 return the gen_event state.
 get_state(Config) when is_list(Config) ->

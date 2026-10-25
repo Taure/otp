@@ -1954,7 +1954,7 @@ format_status(Status) ->
 > If this callback is exported but fails, to hide possibly sensitive data,
 > the default function will instead return `{State, Info}`,
 > where `Info` says nothing but the fact that
-> [`Module:format_status/2`](`c:format_status/2`) has crashed.
+> [`Module:format_status/1`](`c:format_status/1`) has crashed.
 """.
 -doc #{ since => <<"OTP 25.0">> }.
 -callback format_status(Status) -> NewStatus when
@@ -4974,11 +4974,13 @@ error_info(
                              timeouts => Timeouts,
                              log => sys:get_log(Debug)},
                           [get(),State,Data]),
-    NewState = case maps:find('$status', Status) of
-                   error ->
-                       {maps:get(state,Status),maps:get(data,Status)};
-                   {ok, S} ->
-                       S
+    NewState = case Status of
+                   #{'EXIT' := R} ->
+                       {maps:get(state,Status),R};
+                   #{'$status' := S} ->
+                       S;
+                   #{} ->
+                       {maps:get(state,Status),maps:get(data,Status)}
                end,
     ?LOG_ERROR(#{label=>{gen_statem,terminate},
                  name=>Name,

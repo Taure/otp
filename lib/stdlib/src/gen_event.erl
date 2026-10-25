@@ -2121,7 +2121,7 @@ report_error(Handler, Exit, State, LastIn, SName) ->
                  handler=>handler(Handler),
                  name=>SName,
                  last_message=>maps:get(message,Status),
-                 state=>maps:get('$status',Status,maps:get(state,Status)),
+                 state=>maps:get('EXIT',Status,maps:get('$status',Status,maps:get(state,Status))),
                  reason=>ReasonFun(maps:get(reason,Status)),
                  process_label=>proc_lib:get_label(self())},
                #{domain=>[otp],
@@ -2355,7 +2355,7 @@ format_status(Opt, StatusData) ->
                   Status = gen:format_status(
                              Mod, Opt, #{ log => Logs, state => State },
                              [PDict, State]),
-                  {MS#handler{state=maps:get('$status',Status,maps:get(state,Status))},
+                  {MS#handler{state=maps:get('EXIT',Status,maps:get('$status',Status,maps:get(state,Status)))},
                    maps:get(log,Status)}
           end, sys:get_log(Debug), MSL),
     [{header, Header},
